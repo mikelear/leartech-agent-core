@@ -37,11 +37,24 @@ func GatewayToolsOf(ctx context.Context, c *aigateway.Client) (tools []agentloop
 			unavailable = append(unavailable, fmt.Sprintf("%s (schema did not marshal)", t.Function.Name))
 			continue
 		}
+		// A FREE TOOL IS NOT A SPEND. The gateway marks a hosted tool `free` when
+		// calling it costs nothing on this cluster (the keyless SearXNG search), and
+		// the effect is what the operator's approval gate asks about: a free search
+		// must run without a prompt, a paid one still asks. Absent = costs, because
+		// an unknown is not a promise of free.
+		//
+		// proven-by: TestGatewayToolsOf_AFreeToolIsNotASpend
+		effect := agentloop.Spends
+		desc := "[gateway] " + t.Function.Description
+		if t.Free {
+			effect = agentloop.Reads
+			desc = "[gateway · free] " + t.Function.Description
+		}
 		tools = append(tools, agentloop.Tool{
 			Name:        "gateway__" + t.Function.Name,
-			Description: "[gateway] " + t.Function.Description,
+			Description: desc,
 			Schema:      schema,
-			Effect:      agentloop.Spends,
+			Effect:      effect,
 			Run:         gwInvokerFor(c, t.Function.Name),
 		})
 	}

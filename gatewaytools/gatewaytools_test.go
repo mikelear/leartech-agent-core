@@ -173,3 +173,43 @@ func TestRenderFetchResult_HeadsWithURLAndFlagsTruncation(t *testing.T) {
 		t.Errorf("content or truncation flag missing: %q", out)
 	}
 }
+
+// A FREE TOOL IS NOT A SPEND. The gateway marks a hosted tool `free` when calling
+// it costs nothing on this cluster (the keyless SearXNG search). The EFFECT is what
+// the operator's approval gate reads, so a free search must arrive as Reads (no
+// prompt) while a paid one stays Spends (asks every time).
+//
+// proven-by: TestGatewayToolsOf_AFreeToolIsNotASpend
+func TestGatewayToolsOf_AFreeToolIsNotASpend(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tools" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"object":"list","data":[
+			{"type":"function","available":true,"free":true,
+			 "function":{"name":"search","description":"Search the web","parameters":{"type":"object"}}},
+			{"type":"function","available":true,
+			 "function":{"name":"fetch","description":"Fetch a URL","parameters":{"type":"object"}}}]}`))
+	}))
+	defer srv.Close()
+
+	c := aigateway.New(srv.URL, "sk-lt-test", srv.Client())
+	tools, _, err := GatewayToolsOf(context.Background(), c)
+	if err != nil {
+		t.Fatalf("GatewayToolsOf: %v", err)
+	}
+	byName := map[string]agentloop.Tool{}
+	for _, tl := range tools {
+		byName[tl.Name] = tl
+	}
+	if got := byName["gateway__search"].Effect; got != agentloop.Reads {
+		t.Errorf("a FREE search has effect %v, want Reads — the approval gate would prompt for a spend that is not one", got)
+	}
+	if got := byName["gateway__fetch"].Effect; got != agentloop.Spends {
+		t.Errorf("fetch has effect %v, want Spends — it is metered per call", got)
+	}
+	if !strings.Contains(byName["gateway__search"].Description, "free") {
+		t.Errorf("a free tool's description should say so: %q", byName["gateway__search"].Description)
+	}
+}
