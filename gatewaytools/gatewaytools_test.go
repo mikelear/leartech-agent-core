@@ -213,3 +213,40 @@ func TestGatewayToolsOf_AFreeToolIsNotASpend(t *testing.T) {
 		t.Errorf("a free tool's description should say so: %q", byName["gateway__search"].Description)
 	}
 }
+
+// THE STARTUP LINE SAYS WHICH SEARCH THIS IS. A free search (the cluster's keyless
+// provider) runs with no spend prompt; a metered one asks first. An operator who
+// cannot see which they have cannot tell a skipped prompt from a broken gate.
+//
+// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
+func TestMountGatewayTools_SaysWhetherSearchIsFree(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		free bool
+		want string
+	}{
+		{"free", true, "search is FREE"},
+		{"metered", false, "search is METERED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			freeFlag := ""
+			if tc.free {
+				freeFlag = `,"free":true`
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"object":"list","data":[
+					{"type":"function","available":true` + freeFlag + `,
+					 "function":{"name":"search","description":"Search","parameters":{"type":"object"}}}]}`))
+			}))
+			defer srv.Close()
+
+			ui := &recordingUI{}
+			MountGatewayTools(context.Background(), agentloop.NewRegistry(),
+				aigateway.New(srv.URL, "sk-lt-test", srv.Client()), ui)
+			joined := strings.Join(ui.notes, " | ")
+			if !strings.Contains(joined, tc.want) {
+				t.Errorf("startup note = %q, want it to say %q", joined, tc.want)
+			}
+		})
+	}
+}

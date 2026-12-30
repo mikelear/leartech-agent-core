@@ -177,4 +177,39 @@ func MountGatewayTools(ctx context.Context, reg *agentloop.Registry, c *aigatewa
 	if len(tools) > 0 {
 		ui.Note("gateway: offering %d hosted tool(s)", len(tools))
 	}
+	// SAY WHICH SEARCH THIS IS. A free search (the cluster's keyless provider) runs
+	// without the spend prompt and a paid one asks every time; an operator who does
+	// not know which they have cannot tell a skipped prompt from a broken gate.
+	//
+	// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
+	switch {
+	case searchFree(tools):
+		ui.Note("gateway: search is FREE — this cluster's keyless provider, so gateway__search runs with no spend prompt")
+	case hasTool(tools, "gateway__search"):
+		ui.Note("gateway: search is METERED — each gateway__search spends from this key's budget and asks you first")
+	}
+}
+
+// searchFree reports whether the gateway-hosted search is flagged free.
+//
+// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
+func searchFree(tools []agentloop.Tool) bool {
+	for _, t := range tools {
+		if t.Name == "gateway__search" {
+			return t.Effect == agentloop.Reads
+		}
+	}
+	return false
+}
+
+// hasTool reports whether the named tool was mounted.
+//
+// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
+func hasTool(tools []agentloop.Tool, name string) bool {
+	for _, t := range tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
