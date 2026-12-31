@@ -250,3 +250,43 @@ func TestMountGatewayTools_SaysWhetherSearchIsFree(t *testing.T) {
 		})
 	}
 }
+
+// FETCH IS SAID TOO. Saying only "search is FREE" made the fetch prompt look like
+// the gate was broken: the startup said search free, then the model fetched a page
+// and was asked (measured 2026-12-31). The gateway publishes `free` per hosted tool;
+// the note now covers fetch on the same terms.
+//
+// proven-by: TestMountGatewayTools_SaysWhetherFetchIsFree
+func TestMountGatewayTools_SaysWhetherFetchIsFree(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		free bool
+		want string
+	}{
+		{"free", true, "fetch is FREE"},
+		{"metered", false, "fetch is METERED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			freeFlag := ""
+			if tc.free {
+				freeFlag = `,"free":true`
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"object":"list","data":[
+					{"type":"function","available":true` + freeFlag + `,
+					 "function":{"name":"search","description":"Search","parameters":{"type":"object"}}},
+					{"type":"function","available":true` + freeFlag + `,
+					 "function":{"name":"fetch","description":"Fetch","parameters":{"type":"object"}}}]}`))
+			}))
+			defer srv.Close()
+
+			ui := &recordingUI{}
+			MountGatewayTools(context.Background(), agentloop.NewRegistry(),
+				aigateway.New(srv.URL, "sk-lt-test", srv.Client()), ui)
+			joined := strings.Join(ui.notes, " | ")
+			if !strings.Contains(joined, tc.want) {
+				t.Errorf("startup note = %q, want it to say %q", joined, tc.want)
+			}
+		})
+	}
+}

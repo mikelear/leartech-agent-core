@@ -182,20 +182,35 @@ func MountGatewayTools(ctx context.Context, reg *agentloop.Registry, c *aigatewa
 	// not know which they have cannot tell a skipped prompt from a broken gate.
 	//
 	// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
+	noteFreeOrMetered(ui, tools, "gateway__search", "search")
+	// FETCH IS SAYABLE TOO. The gateway publishes `free` for every hosted tool, and a
+	// fetch through the cluster's own fetcher costs nothing while a supplier-backed
+	// one would. Saying only "search is FREE" made a fetch prompt look like the gate
+	// was broken (measured 2026-12-31: startup said search FREE, then a fetch asked).
+	//
+	// proven-by: TestMountGatewayTools_SaysWhetherFetchIsFree
+	noteFreeOrMetered(ui, tools, "gateway__fetch", "fetch")
+}
+
+// noteFreeOrMetered prints ONE line for a hosted tool: whether calling it costs
+// anything, and therefore whether the operator will be asked.
+//
+// proven-by: TestMountGatewayTools_SaysWhetherFetchIsFree
+func noteFreeOrMetered(ui agentloop.UI, tools []agentloop.Tool, tool, what string) {
 	switch {
-	case searchFree(tools):
-		ui.Note("gateway: search is FREE — this cluster's keyless provider, so gateway__search runs with no spend prompt")
-	case hasTool(tools, "gateway__search"):
-		ui.Note("gateway: search is METERED — each gateway__search spends from this key's budget and asks you first")
+	case freeOf(tools, tool):
+		ui.Note("gateway: " + what + " is FREE — no spend prompt for " + tool)
+	case hasTool(tools, tool):
+		ui.Note("gateway: " + what + " is METERED — each " + tool + " spends from this key's budget and asks you first")
 	}
 }
 
-// searchFree reports whether the gateway-hosted search is flagged free.
+// freeOf reports whether the named hosted tool is flagged free.
 //
-// proven-by: TestMountGatewayTools_SaysWhetherSearchIsFree
-func searchFree(tools []agentloop.Tool) bool {
+// proven-by: TestMountGatewayTools_SaysWhetherFetchIsFree
+func freeOf(tools []agentloop.Tool, name string) bool {
 	for _, t := range tools {
-		if t.Name == "gateway__search" {
+		if t.Name == name {
 			return t.Effect == agentloop.Reads
 		}
 	}
