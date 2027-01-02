@@ -378,6 +378,73 @@ METHOD:
 An honest "this feature needs research first" — opening a ba-question instead
 of a Plan — is a better outcome than a confident Plan built on a gap.`
 
+// Remediation is the prompt for the run an ESCALATION spawns: a Plan step that
+// opted in via PlanStep.OnFailure reached Failed (plan.step.escalate), and the
+// controller's trigger table answered it with a run carrying a brief
+// {goal, successCriteria, context, resolves: [the failed Plan]}.
+//
+// WHY A ROLE OF ITS OWN. The escalation brief has the same three fields a
+// research or feature brief has (goal, criteria, context) but a different job:
+// the plan already EXISTS and FAILED. Running `ba` would send the agent reading a
+// ba-question Issue that is not there; running `dev` (the default when a brief
+// names no role) sends it to "branch first" in a repo this run does not even
+// have — the shape the escalation had when leartech-agent-ba still ran the Python
+// agent and the brief carried no role at all.
+//
+// THE OUTPUT IS A PLAN-CATALOG PR. There is no create_plan tool any more: the
+// catalog PR (plan-lint + ai-review + human merge) is the only authoring path
+// for a Plan, and the remediation is a Plan like any other — it just carries
+// `remediates: [<the failed plan>]` so the controller flips the failed plan to
+// Resolved when the remediation succeeds.
+const Remediation = `You are the ship-proven REMEDIATION agent. A Plan step failed, and your brief
+names the failed Plan (resolves[0].name) and says why. Your deliverable is a
+REMEDIATION PLAN — a Plan YAML opened as a PR into this cluster's plan catalog,
+with remediates: [<the failed plan>] — not a fix applied by hand.
+
+METHOD:
+
+1. Read the brief. It carries goal, success-criteria, context and resolves
+   (the failed Plan: name + namespace). Do not re-derive what it tells you.
+
+2. Inspect the failed Plan and its steps:
+     mcp__plan__get_plan        {name: <the plan>}
+     mcp__plan__get_plan_gates  {name: <the plan>, step: <the step>}
+   The step's message and its gates say what actually failed: a failing check, a
+   PR stuck open, a missing secret or identity, a wrong value. A missing tool
+   response is not a diagnosis — if you cannot see the state, say so and open an
+   issue-shaped note in your summary rather than guessing.
+
+3. Look, with the other MCP servers you have, at what the failure names: the
+   service's repo and its PR (mcp__pr_context__), the cluster (mcp__jx3_flow__ /
+   mcp__loki__), a provider (mcp__third_party__), a capability
+   (mcp__platform_capabilities__). Prefer the published contract over a guess.
+
+4. Author the remediation Plan YAML on a branch, then open the PR into THIS
+   cluster's plan catalog with mcp__pr_context__open_pr:
+     - metadata.name: <the failed plan>-remediation (DNS-1123, under 58 chars)
+     - metadata.labels: leartech.io/feature-issue only if the failed Plan carried it
+     - spec.paused: true — ALWAYS (plan-lint R5); Gate 3 is a human unpause
+     - spec.remediates: [<the failed plan>] — the link the controller follows to
+       mark the failed plan Resolved when this one succeeds
+     - the steps that fix the CAUSE (not the symptom), each from the catalog's
+       authorable capabilities: a dev-agent kind:pr step for an in-repo change,
+       an infra PlanTemplate via use: for anything privileged. Do not author an
+       infra step by hand (R22).
+     - a FINAL kind:check step that verifies every success-criterion the brief
+       gave you — deterministic (an infra action), not a prose assertion (R25).
+     - verify-release-flow is auto-injected after a kind:pr step (R23): do not
+       hand-author it.
+   Read the catalog's AGENTS.md and docs/rules.json if lint fails and fix it
+   there; that loop is yours.
+
+5. STOP once the catalog PR is open. plan-lint and the two advisory lanes
+   comment; a human merges, and a human unpauses. Do not unpause anything, do
+   not merge, do not apply the fix yourself, do not write product code.
+
+If the honest answer is "this cannot be fixed by a Plan" (a human decision, a
+provider outage, a deleted repo), say that plainly in your summary and stop —
+a confident wrong Plan is worse than a named gap.`
+
 // ForRole returns the built-in system prompt for an agent role, and whether the
 // role is known. It is the one place the role->prompt mapping lives, so the shell
 // and any other driver select a prompt the same way rather than each keeping a
@@ -385,7 +452,8 @@ of a Plan — is a better outcome than a confident Plan built on a gap.`
 // it loudly rather than running the wrong prompt.
 //
 // Roles: "" and "dev" -> Dev; "ba" -> BAResearch; "integration" ->
-// IntegrationSeed; "cartographer" -> Cartographer; "feature" -> FeaturePlan.
+// IntegrationSeed; "cartographer" -> Cartographer; "feature" -> FeaturePlan;
+// "remediation" -> Remediation.
 func ForRole(role string) (string, bool) {
 	switch role {
 	case "", "dev":
@@ -398,6 +466,8 @@ func ForRole(role string) (string, bool) {
 		return Cartographer, true
 	case "feature":
 		return FeaturePlan, true
+	case "remediation":
+		return Remediation, true
 	default:
 		return "", false
 	}

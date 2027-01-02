@@ -128,6 +128,7 @@ func TestAgentPrompts_TheRolesAreDistinct(t *testing.T) {
 		"integration":  prompts.IntegrationSeed,
 		"cartographer": prompts.Cartographer,
 		"feature":      prompts.FeaturePlan,
+		"remediation":  prompts.Remediation,
 	}
 	for a := range prompts {
 		for b := range prompts {
@@ -312,6 +313,7 @@ func TestForRole_SelectsTheBuiltInPromptAndRefusesTheUnknown(t *testing.T) {
 		"integration":  prompts.IntegrationSeed,
 		"cartographer": prompts.Cartographer,
 		"feature":      prompts.FeaturePlan,
+		"remediation":  prompts.Remediation,
 	}
 	for role, want := range cases {
 		got, ok := prompts.ForRole(role)
@@ -321,5 +323,41 @@ func TestForRole_SelectsTheBuiltInPromptAndRefusesTheUnknown(t *testing.T) {
 	}
 	if _, ok := prompts.ForRole("nonsense"); ok {
 		t.Error("an unknown role must return ok=false so the caller can refuse it")
+	}
+}
+
+// The remediation prompt is the escalation's prompt: it reads the failed Plan, and
+// it delivers a remediation Plan as a CATALOG PR with remediates set — never
+// create_plan (there is no such tool), never a hand-applied fix.
+//
+// proven-by: TestRemediationPrompt_AuthorsAPlanPRWithRemediates
+func TestRemediationPrompt_AuthorsAPlanPRWithRemediates(t *testing.T) {
+	p := prompts.Remediation
+	for _, want := range []string{
+		"remediates:",
+		"mcp__pr_context__open_pr",
+		"mcp__plan__get_plan",
+		"spec.paused: true",
+		"success-criteria",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the remediation prompt must name %q", want)
+		}
+	}
+	if strings.Contains(p, "create_plan") || strings.Contains(p, "amend_plan") {
+		t.Error("the remediation prompt names create_plan/amend_plan — both were removed; the catalog PR is the only authoring path")
+	}
+}
+
+// It stops at the PR and does not unpause or merge — a human owns Gate 3.
+//
+// proven-by: TestRemediationPrompt_StopsAtThePR
+func TestRemediationPrompt_StopsAtThePR(t *testing.T) {
+	p := prompts.Remediation
+	if !strings.Contains(p, "STOP once the catalog PR is open") {
+		t.Error("the remediation prompt must stop at the catalog PR")
+	}
+	if !strings.Contains(p, "Do not unpause anything") {
+		t.Error("the remediation prompt must forbid unpausing — Gate 3 is a human decision")
 	}
 }
